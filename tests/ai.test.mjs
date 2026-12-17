@@ -145,3 +145,17 @@ test('시스템 프롬프트: 안전 규칙 세 가지가 들어 있다', async 
   const t = await readFile(new URL('../prompts/system-prompt.md', import.meta.url), 'utf8');
   for (const k of ['rain_ok', 'weather', '좀 피곤해요', '어려움', '90분', '예약·입장료·통제', '가기 전에 확인해 주세요', '1~2곳']) assert.ok(t.includes(k), `없음: ${k}`);
 });
+
+test('확인 필요가 걸린 칸은 unverified로 알리고, 글로 옮기기 쉬운 설명은 뺀다', () => {
+  const o = { id: 1, name: 'A', region: '동', difficulty: '쉬움', walking_minutes: 20, walking_type: '편도', companions: [], mood_tags: ['노을'],
+    rain_ok: true, rain_note: '계단이 미끄러워요', summary: 's', best_seasons: ['봄'], notice: null,
+    needs_check: ['확인 필요 — 일반 확인: rain_ok·rain_note는 작성자 판단', '확인 필요 — walking_minutes: 50분 확인', '확인 필요 — rain_ok: 계단 미끄러움 확인', '확인 필요 — story: 유래'] };
+  assert.deepEqual([...AI.flaggedFields(o)].sort(), ['rain_ok', 'story', 'walking_minutes']);
+  const [c] = AI.candidatesFor([o]);
+  assert.deepEqual(c.unverified, ['round_trip_minutes', 'rain_ok', 'rain_note']);
+  assert.equal(c.rain_note, null);
+  assert.equal(c.round_trip_minutes, 40);          // 고르는 데는 쓰도록 값은 그대로 보낸다
+  const [d] = AI.candidatesFor([{ ...o, needs_check: ['확인 필요 — 일반 확인: x'] }]);
+  assert.deepEqual(d.unverified, []);
+  assert.equal(d.rain_note, '계단이 미끄러워요');
+});

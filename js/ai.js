@@ -7,13 +7,31 @@ export const LIMIT = { reason: 100, courseNote: 160, courseSummary: 200 };
 
 export const aiEnabled = cfg => cfg?.mode === 'proxy' && !!cfg.endpoint;
 
-// 오름 데이터에서 AI에게 보낼 칸만 골라 담는다 (확인 필요 표시·이야기 글은 뺀다)
+// '확인 필요' 표시에서 걸린 칸 이름을 뽑는다. 예: "확인 필요 — walking_minutes: 50분 확인" → walking_minutes
+// (모든 오름에 붙은 '일반 확인'은 칸이 아니라서 뺀다.)
+export function flaggedFields(o) {
+  const out = new Set();
+  for (const t of o.needs_check || []) { const m = String(t).match(/^확인 필요\s*[—-]\s*([a-z_]+)\s*:/); if (m) out.add(m[1]); }
+  return out;
+}
+
+// 오름 데이터에서 AI에게 보낼 칸만 골라 담는다 (이야기 글은 뺀다).
+// '확인 필요'가 걸린 칸은 글에 쓰지 못하게 unverified로 알려 주고, 글로 옮기기 쉬운 설명은 아예 뺀다.
 export function candidatesFor(oreums) {
-  return oreums.map(o => ({
-    id: o.id, name: o.name, region: o.region, difficulty: o.difficulty,
-    round_trip_minutes: walkTotal(o), companions: o.companions, mood_tags: o.mood_tags,
-    rain_ok: o.rain_ok, rain_note: o.rain_note, summary: o.summary, best_seasons: o.best_seasons, notice: o.notice ?? null,
-  }));
+  return oreums.map(o => {
+    const f = flaggedFields(o), unverified = [];
+    if (f.has('walking_minutes')) unverified.push('round_trip_minutes');
+    if (f.has('rain_ok')) unverified.push('rain_ok', 'rain_note');
+    if (f.has('mood_tags')) unverified.push('mood_tags');
+    if (f.has('best_seasons')) unverified.push('best_seasons');
+    return {
+      id: o.id, name: o.name, region: o.region, difficulty: o.difficulty,
+      round_trip_minutes: walkTotal(o), companions: o.companions, mood_tags: o.mood_tags,
+      rain_ok: o.rain_ok, rain_note: f.has('rain_ok') ? null : o.rain_note, summary: o.summary,
+      best_seasons: f.has('best_seasons') ? [] : o.best_seasons, notice: o.notice ?? null,
+      unverified,
+    };
+  });
 }
 
 // 날씨는 비인지와 비 그치는 시각만 보낸다

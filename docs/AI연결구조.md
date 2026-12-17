@@ -67,7 +67,8 @@
         "companions": ["커플", "친구", "혼자"], "mood_tags": ["노을", "억새", "탁 트인 전망"],
         "rain_ok": false, "rain_note": "그늘 없는 비탈이라 비 오면 젖고 미끄러워요.",
         "summary": "가을 억새와 저녁 노을로 유명한 서쪽의 대표 오름.",
-        "best_seasons": ["가을(억새)"], "notice": null }
+        "best_seasons": ["가을(억새)"], "notice": null,
+        "unverified": ["round_trip_minutes"] }
     ]
   }
 }
