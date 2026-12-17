@@ -89,6 +89,7 @@
   .aislot { border: 1.5px dashed var(--line); background: transparent; }
   .aislot b { display: block; margin-bottom: 2px; }
   .aislot .btn { margin-top: 10px; }
+  .field { width: 100%; border: 2px solid var(--line); border-radius: 12px; padding: 12px 14px; min-height: 44px; font-size: 16px; font-family: inherit; background: var(--white); color: inherit; }
 .warnnote { background: #F6E3E0; color: var(--warn); border-radius: 12px; padding: 8px 10px; font-size: 13px; margin: 0 0 8px; }
   .course-note { font-size: 13.5px; color: var(--ink-2); margin: 0 0 8px; }
   .rank { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; background: var(--sea); color: #fff; font-size: 14px; font-weight: 700; flex: none; }
@@ -225,7 +226,9 @@
 <script type="module">
 import * as L from './js/logic.js';
 import * as AI from './js/ai.js';
-import { AI_CONFIG } from './config.js';
+import * as CFG from './config.js';
+const AI_CONFIG = CFG.AI_CONFIG;
+const SHARE_CONFIG = CFG.SHARE_CONFIG || { serviceName: '오늘, 제주', url: '' };   // (테스트 서버가 주는 config.js에는 없을 수 있어요)
 
 // ───────── 상태 ─────────
 const TODAY = '2026-12-17';           // 시연: 여행 둘째 날 아침
@@ -246,6 +249,7 @@ const state = {
   fixed: null,            // 오늘 일정으로 정한 코스
   prefStep: 0,            // 취향 입력: 지금 몇 번째 질문 (0~3)
   prefs: L.emptyPrefs(),  // 취향 입력 답
+  shareName: '',          // 결과 복사 글에 넣을 받는 사람 이름
   ai: { status: 'idle', result: null },   // AI 추천 상태: idle · loading · done (done이면 result.source가 'ai' 또는 'rule')
 };
 const ORIGINAL = { id: 2, time: '10:00' };   // 원래 일정: 새별오름 10시 (스토리의 '해안 산책' 대신 데이터에 있는 오름)
@@ -557,7 +561,7 @@ const VIEWS = {
       const p = state.prefs, ai = state.ai, shown = ai.result || { source: 'rule', recs: L.recommend(state.oreums, p, { transport: state.trip.transport || '렌터카', weather: state.weather }) };
       const on = AI.aiEnabled(AI_CONFIG);
       const slot = ai.status === 'loading'
-        ? `<section class="card aislot" aria-live="polite"><b>🤖 AI 추천</b><span class="small">귤이가 고르는 중이에요…</span></section>`
+        ? `<section class="card aislot" aria-live="polite"><b>🤖 AI 추천</b><span class="small">추천을 고르는 중…</span></section>`
         : shown.source === 'ai'
           ? `<section class="card aislot"><b>🤖 AI가 골랐어요</b><span class="small">${esc(shown.summary)}</span></section>`
           : `<section class="card aislot"><b>🤖 AI 추천</b>
@@ -580,6 +584,11 @@ const VIEWS = {
             <div>${o.mood_tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
             <button class="btn line" data-act="see-map" data-id="${o.id}" style="margin-top:10px">지도에서 보기</button>
           </article>`; }).join('')}
+        <section class="card">
+          <label class="small" for="share-name" style="display:block;margin-bottom:6px">친구 이름 (비워 두면 이름 없이 보내요)</label>
+          <input id="share-name" class="field" maxlength="12" autocomplete="off" placeholder="예: 민지" value="${esc(state.shareName)}">
+          <button class="btn main" data-act="share-result" style="margin-top:10px">결과 복사하기</button>
+        </section>
         <button class="btn ghost" data-act="start-prefs">다시 고르기</button>`;
     },
   },
@@ -593,6 +602,7 @@ const VIEWS = {
 };
 
 // ───────── 누르기 처리 ─────────
+document.addEventListener('input', e => { if (e.target.id === 'share-name') state.shareName = e.target.value; });   // 글자를 칠 때 화면을 다시 그리지 않는다
 document.addEventListener('click', e => {
   const pin = e.target.closest('[data-pin]');
   if (pin) { state.selected = Number(pin.dataset.pin); if (state.listView) state.listView = false; render(); return; }
@@ -635,6 +645,12 @@ const ACTS = {
     const result = await AI.getRecommendations({ prefs: { ...state.prefs }, oreums: state.oreums, transport: state.trip.transport || '렌터카', weather: state.weather, cfg: AI_CONFIG });
     if (state.screen !== 'result') return;   // 기다리는 사이 다른 화면으로 갔으면 그대로 둔다
     state.ai = { status: 'done', result }; render();
+  },
+  'share-result': async () => {
+    const shown = state.ai.result || { recs: L.recommend(state.oreums, state.prefs, { transport: state.trip.transport || '렌터카', weather: state.weather }) };
+    const text = L.resultShareText(shown.recs, { name: state.shareName, serviceName: SHARE_CONFIG.serviceName, url: SHARE_CONFIG.url });
+    try { await navigator.clipboard.writeText(text); toast('복사했어요. 카톡에 붙여 넣으세요.'); }
+    catch { toast('복사가 안 돼요. 화면을 캡처해 보내 주세요.'); }
   },
   'to-prefs-last': () => go('prefs', { prefStep: L.PREF_QUESTIONS.length - 1 }),
   'see-map': d => go('map', { layer: 'oreum', selected: Number(d.id), listView: false }),

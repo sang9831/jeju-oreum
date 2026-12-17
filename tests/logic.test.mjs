@@ -297,3 +297,17 @@ test('추천: 점수가 같으면 컨디션 목표 길이에 가까운 코스가
   const p = { with: '친구', walk: '쌩쌩해요', time: '하루 종일', view: '일출' };
   assert.deepEqual(L.recommend([mk(1, 20), mk(2, 90), mk(3, 50)], p).map(x => x.oreum.id), [2, 3, 1]);   // 쌩쌩: 100분에 가까운 순
 });
+
+test('결과 복사 글: 제목·오름마다 이름/한 줄 이유/시간·마지막 줄', () => {
+  const recs = [
+    { oreum: { name: '금오름', walking_minutes: 15, walking_type: '편도' }, reason: '노을이 목적이라면 잘 맞아요. 호수도 같이 봐요.' },
+    { oreum: { name: '새별오름', walking_minutes: 60, walking_type: '왕복' }, reason: '그늘이 없어요' },
+  ];
+  const t = L.resultShareText(recs, { name: '민지', serviceName: '오늘, 제주', url: '' });
+  assert.equal(t.split('\n')[0], '민지 님을 위한 오늘의 오름 2곳');
+  assert.match(t, /1\. 금오름\n   노을이 목적이라면 잘 맞아요\.\n   오르는 시간: 왕복 30분/);
+  assert.match(t, /2\. 새별오름\n   그늘이 없어요\n   오르는 시간: 왕복 60분/);
+  assert.equal(t.split('\n').pop(), '오늘, 제주');
+  assert.equal(L.resultShareText(recs, { url: 'https://x.kr' }).split('\n').pop(), '오늘, 제주 https://x.kr');
+  assert.equal(L.resultShareText(recs).split('\n')[0], '오늘의 오름 2곳');
+});

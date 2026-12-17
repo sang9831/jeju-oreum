@@ -4,6 +4,13 @@
 //   1) mode를 'proxy'로, endpoint를 내 중계 서버 주소로 바꾼다.
 //   2) 중계 서버가 AI 서비스 키를 들고 있다가 요청을 대신 보낸다. (docs/AI연결구조.md)
 // ⚠️ API 키는 이 파일(브라우저에 그대로 내려가는 파일)에 절대 적지 않는다.
+// 친구에게 보내는 '결과 복사' 글의 마지막 줄에 들어갈 서비스 이름과 인터넷 주소.
+// 아직 배포한 주소가 없으면 url을 비워 두세요. 비어 있으면 이름만 들어가요.
+export const SHARE_CONFIG = {
+  serviceName: '오늘, 제주',
+  url: '',
+};
+
 export const AI_CONFIG = {
   mode: 'off',                                   // 'off' = 연결 안 함(규칙 추천만) · 'proxy' = 중계 서버로 AI 요청
   endpoint: '',                                  // 중계 서버 주소. 예: 'https://example.com/api/recommend'

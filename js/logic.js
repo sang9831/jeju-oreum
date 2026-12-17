@@ -267,6 +267,23 @@ export function shareText(course, dateIso) {
   return [`[오늘, 제주] ${dateLabel(dateIso)} 일정`, `${course.start} 숙소 출발`, ...lines, `${course.end} 끝`].join('\n');
 }
 
+// 결과 화면 '결과 복사하기'로 복사되는 글 (카톡·문자에 그대로 붙여 넣는 용도)
+// 제목 한 줄 → 오름마다 이름·한 줄 이유·오르는 시간 → 마지막 줄 서비스 이름과 주소
+export function firstSentence(text) {
+  const t = String(text || '').trim();
+  const m = t.match(/^.*?[.!?。](?=\s|$)/);
+  return (m ? m[0] : t).trim();
+}
+export function resultShareText(recs, { name = '', serviceName = '오늘, 제주', url = '' } = {}) {
+  const who = String(name).trim();
+  const lines = [who ? `${who} 님을 위한 오늘의 오름 ${recs.length}곳` : `오늘의 오름 ${recs.length}곳`, ''];
+  recs.forEach((r, i) => {
+    lines.push(`${i + 1}. ${r.oreum.name}`, `   ${firstSentence(r.reason)}`, `   오르는 시간: 왕복 ${walkTotal(r.oreum)}분`, '');
+  });
+  lines.push([serviceName, url].filter(Boolean).join(' '));
+  return lines.join('\n');
+}
+
 // ───────── 비 오는 오전 채우기 ─────────
 // 비 오는 동안 갈 실내 코스: 1~2곳, 비 그치기 전에 끝나는 것만, 겹치지 않게
 export function morningCourses(places, { start = '10:00', until = '15:00', transport = '렌터카', max = 3 } = {}) {

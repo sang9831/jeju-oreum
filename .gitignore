@@ -14,6 +14,9 @@ config.*.local.js
 server/.env
 server/secrets.*
 
+# AI 테스트 서버가 주고받는 요청·답 파일
+.testai/
+
 # Claude Code 개인 설정
 .claude/settings.local.json
 
