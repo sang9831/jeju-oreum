@@ -67,7 +67,12 @@ test('S2: 달로 계절을 정한다', () => {
 test('S2: 계절에 맞는 오름을 먼저 고른다 (실제 oreums.json)', async () => {
   const { readFile } = await import('node:fs/promises');
   const oreums = JSON.parse(await readFile(new URL('../oreums.json', import.meta.url), 'utf8'));
-  assert.equal(L.seasonalPicks(oreums, 12)[0].name, '성산일출봉');   // 겨울(해돋이)
+  const picks = L.seasonalPicks(oreums, 12);
+  const fits = o => o.best_seasons.some(s => s.startsWith('겨울'));
+  assert.ok(fits(picks[0]));                                          // 첫 번째는 겨울에 맞는 오름
+  const winter = picks.filter(fits);
+  assert.deepEqual(winter.map(L.walkTotal), winter.map(L.walkTotal).sort((a, b) => a - b)); // 짧은 순
+  assert.ok(picks.indexOf(picks.find(o => !fits(o))) >= winter.length); // 맞지 않는 오름은 뒤로
   assert.equal(L.walkTotal(oreums[0]), 60);                           // 편도 30분 → 왕복 60분
 });
 
@@ -211,4 +216,84 @@ test('오전: 하루 코스에서 한 곳을 빼도 오전·오후 시작 시각
   const r = L.removeStop(d, d.stops[0].id, [...indoor, ...oreums]);
   assert.equal(r.stops.length, d.stops.length - 1);
   assert.equal(r.amStart, '10:00'); assert.equal(r.pmStart, '15:00');
+});
+
+// ───────── 취향 입력 ─────────
+test('취향: 질문은 4개, 제목은 정해 둔 대로, 모두 고를 거리가 2개 이상', () => {
+  assert.deepEqual(L.PREF_QUESTIONS.map(q => q.title),
+    ['누구와 가나요?', '오늘 컨디션은 어때요?', '시간은 얼마나 있나요?', '어떤 풍경을 보고 싶나요?']);
+  assert.ok(L.PREF_QUESTIONS.every(q => q.options.length >= 2 && q.say));
+  assert.equal(L.PREF_QUESTIONS[1].options.length, 3);               // 컨디션 보기는 3개
+  assert.deepEqual(Object.keys(L.emptyPrefs()), L.PREF_QUESTIONS.map(q => q.key));
+});
+
+test('취향: 풍경·동행 보기는 oreums.json 값과 맞는다', async () => {
+  const oreums = await loadOreums();
+  const tags = new Set(oreums.flatMap(o => o.mood_tags));
+  const comps = new Set(oreums.flatMap(o => o.companions));
+  const by = k => L.PREF_QUESTIONS.find(q => q.key === k).options.map(o => o.v);
+  by('view').forEach(v => assert.ok(tags.has(v), `분위기 태그에 없음: ${v}`));
+  by('with').forEach(v => assert.ok(comps.has(v), `동행에 없음: ${v}`));
+});
+
+// ───────── 취향 추천 ─────────
+const PREFS = { with: '커플', walk: '보통이에요', time: '반나절', view: '노을' };
+
+test('추천: 오름 3곳, 점수 높은 순, 이유 한 줄씩', async () => {
+  const oreums = await loadOreums();
+  const r = L.recommend(oreums, PREFS);
+  assert.equal(r.length, 3);
+  assert.ok(r[0].score >= r[1].score && r[1].score >= r[2].score);
+  r.forEach(x => { assert.ok(x.reason.endsWith('요.')); assert.ok(!x.reason.includes('\n')); });
+});
+
+test('추천: 점수는 맞을 때마다 더한다 (풍경4·체력2·동행2·시간2)', () => {
+  const o = { mood_tags: ['노을'], companions: ['커플'], walking_minutes: 30, walking_type: '왕복', location: '제주 제주시 애월읍 봉성리' };
+  const full = L.scoreOreum(o, PREFS);
+  assert.equal(full.score, 10);
+  assert.deepEqual(full.matched.sort(), ['view', 'walk', 'with', 'time'].sort());
+  assert.equal(L.scoreOreum({ ...o, mood_tags: [] }, PREFS).score, 6);              // 풍경만 빠짐
+  assert.equal(L.scoreOreum({ ...o, companions: ['가족'] }, PREFS).score, 8);        // 동행만 빠짐
+  assert.equal(L.scoreOreum({ ...o, walking_minutes: 90 }, PREFS).score, 9);         // 한도(70분)를 조금 넘음: 체력 2점 대신 1점
+  assert.equal(L.scoreOreum({ ...o, walking_minutes: 120 }, PREFS).score, 8);        // 한참 넘음: 체력 점수 없음
+});
+
+test('추천: 체력 한도와 시간 한도를 넘으면 점수가 없다', () => {
+  const o = { mood_tags: [], companions: [], walking_minutes: 60, walking_type: '왕복', location: '제주 제주시 애월읍 봉성리' };
+  assert.ok(!L.scoreOreum(o, { ...PREFS, walk: '좀 피곤해요' }).matched.includes('walk'));   // 60분 > 40분
+  assert.ok(L.scoreOreum(o, { ...PREFS, walk: '쌩쌩해요' }).matched.includes('walk'));
+  assert.ok(!L.scoreOreum(o, { ...PREFS, time: '2시간 안팎' }).matched.includes('time'));    // 걷기 60 + 이동 왕복이 120 넘음
+});
+
+test('추천: 이유는 고른 답에 맞춘다', () => {
+  const o = { walking_minutes: 40, walking_type: '왕복' };
+  assert.equal(L.reasonLine(o, PREFS, ['view', 'walk', 'with']), '노을 풍경이 좋고, 왕복 40분이라 무리 없고, 둘이 가기 좋아요.');
+  assert.equal(L.reasonLine(o, PREFS, ['time']), '반나절이면 충분해요.');
+  assert.equal(L.reasonLine(o, PREFS, []), '고른 답과 딱 맞진 않지만 무난하게 다녀오기 좋아요.');
+});
+
+test('추천: 모든 답 조합에서 3곳이 나오고 같은 입력이면 같은 결과', async () => {
+  const oreums = await loadOreums();
+  const qs = L.PREF_QUESTIONS.map(q => q.options.map(o => o.v));
+  for (const w of qs[0]) for (const k of qs[1]) for (const t of qs[2]) for (const v of qs[3]) {
+    const p = { with: w, walk: k, time: t, view: v };
+    const a = L.recommend(oreums, p), b = L.recommend(oreums, p);
+    assert.equal(a.length, 3);
+    assert.deepEqual(a.map(x => x.oreum.id), b.map(x => x.oreum.id));
+  }
+});
+
+test('추천: 한도를 조금 넘는 코스는 1점, 이유에도 그렇게 말한다', () => {
+  const o = { mood_tags: ['숲길'], companions: [], walking_minutes: 50, walking_type: '왕복', location: '제주 제주시 애월읍 봉성리' };
+  const p = { with: '가족', walk: '좀 피곤해요', time: '반나절', view: '숲길' };
+  const r = L.scoreOreum(o, p);
+  assert.deepEqual(r.matched.sort(), ['time', 'view', 'walkNear'].sort());
+  assert.equal(r.score, 4 + 1 + 2);
+  assert.ok(L.reasonLine(o, p, r.matched).includes('조금 길지만'));
+});
+
+test('추천: 점수가 같으면 컨디션 목표 길이에 가까운 코스가 먼저', () => {
+  const mk = (id, m) => ({ id, mood_tags: ['일출'], companions: ['친구'], walking_minutes: m, walking_type: '왕복', location: '제주 제주시 애월읍 봉성리' });
+  const p = { with: '친구', walk: '쌩쌩해요', time: '하루 종일', view: '일출' };
+  assert.deepEqual(L.recommend([mk(1, 20), mk(2, 90), mk(3, 50)], p).map(x => x.oreum.id), [2, 3, 1]);   // 쌩쌩: 100분에 가까운 순
 });

@@ -73,6 +73,29 @@
   .steps i { width: 26px; height: 5px; border-radius: 3px; background: var(--line); }
   .steps i.on { background: var(--sea); }
 
+  /* 취향 입력 */
+  .ptop { display: flex; align-items: center; gap: 10px; margin: 6px 0 14px; }
+  .ptop .count { font-weight: 700; font-size: 15px; color: var(--sea-ink); min-width: 36px; }
+  .pbar { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .pbar i { height: 6px; border-radius: 3px; background: var(--line); }
+  .pbar i.on { background: var(--sea); }
+  .ptitle { margin: 0 0 14px; font-size: 22px; letter-spacing: -.3px; }
+  .opts { display: grid; gap: 10px; margin-bottom: 20px; }
+  .opt { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 2px solid var(--line); background: var(--white); border-radius: 16px; padding: 12px 16px; min-height: 56px; font-size: 16px; font-weight: 700; cursor: pointer; }
+  .opt small { display: block; font-size: 13px; font-weight: 400; color: var(--ink-2); }
+  .opt .ic { font-size: 22px; width: 28px; text-align: center; }
+  .opt.on { border-color: var(--sea); background: var(--sea-soft); color: var(--sea-ink); }
+
+  .aislot { border: 1.5px dashed var(--line); background: transparent; }
+  .aislot b { display: block; margin-bottom: 2px; }
+  .aislot .btn { margin-top: 10px; }
+.warnnote { background: #F6E3E0; color: var(--warn); border-radius: 12px; padding: 8px 10px; font-size: 13px; margin: 0 0 8px; }
+  .course-note { font-size: 13.5px; color: var(--ink-2); margin: 0 0 8px; }
+  .rank { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; background: var(--sea); color: #fff; font-size: 14px; font-weight: 700; flex: none; }
+  .rec h3 { margin: 0; font-size: 18px; display: flex; align-items: center; gap: 8px; }
+  .rec .why { background: var(--sea-soft); color: var(--sea-ink); border-radius: 12px; padding: 9px 11px; font-size: 14px; margin: 10px 0; }
+  .rec .score { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--ink-2); }
+
   /* S2 오늘 탭 */
   .date { color: var(--ink-2); font-size: 13.5px; margin: -10px 0 14px; }
   .banner { background: var(--orange); color: var(--ink);  /* 주황 위엔 진한 글자: 대비 5.2 */ border-radius: 20px; padding: 16px; margin-bottom: 12px; }
@@ -201,6 +224,8 @@
 
 <script type="module">
 import * as L from './js/logic.js';
+import * as AI from './js/ai.js';
+import { AI_CONFIG } from './config.js';
 
 // ───────── 상태 ─────────
 const TODAY = '2026-12-17';           // 시연: 여행 둘째 날 아침
@@ -219,6 +244,9 @@ const state = {
   selected: null,         // 지도에서 누른 오름 id
   listView: false,   // 원래 일정을 오후로 옮겼나
   fixed: null,            // 오늘 일정으로 정한 코스
+  prefStep: 0,            // 취향 입력: 지금 몇 번째 질문 (0~3)
+  prefs: L.emptyPrefs(),  // 취향 입력 답
+  ai: { status: 'idle', result: null },   // AI 추천 상태: idle · loading · done (done이면 result.source가 'ai' 또는 'rule')
 };
 const ORIGINAL = { id: 2, time: '10:00' };   // 원래 일정: 새별오름 10시 (스토리의 '해안 산책' 대신 데이터에 있는 오름)
 
@@ -370,6 +398,7 @@ const VIEWS = {
             <span><b>먼저 이 코스 어때요?</b><span class="small">${esc(first.stops.map(x => oreumById(x.id)?.short || x.name).join(' → '))}</span></span><span class="go">›</span></button>` : ''; })() : ''}
         ${banner ? `<p class="small" style="margin:4px 2px 0">바람은 ${esc(w.wind)} · ${esc(line.after)}</p>`
                  : `<section class="card wx"><span class="ic">${w.icon}</span><div><b>${esc(line.main)}</b><span class="small">${esc(line.after)}</span></div></section>`}
+        <button class="row" data-act="start-prefs"><span style="font-size:22px">🧭</span><span><b>내 취향에 맞는 오름 찾기</b><span class="small">질문 4개만 답해 주세요.</span></span><span class="go">›</span></button>
         <div class="sec">원래 일정</div>
         ${state.fixed ? `
         <section class="card plan dim">
@@ -504,6 +533,57 @@ const VIEWS = {
     },
   },
 
+  prefs: {
+    html: () => {
+      const i = state.prefStep, q = L.PREF_QUESTIONS[i], last = i === L.PREF_QUESTIONS.length - 1, cur = state.prefs[q.key];
+      return `
+        <div class="ptop">
+          <button class="back" data-act="pref-back" aria-label="${i ? '이전 질문' : '오늘 화면으로'}">‹</button>
+          <div class="pbar" role="progressbar" aria-valuemin="1" aria-valuemax="4" aria-valuenow="${i + 1}" aria-label="질문 진행">${L.PREF_QUESTIONS.map((_, n) => `<i class="${n <= i ? 'on' : ''}"></i>`).join('')}</div>
+          <span class="count">${i + 1}/${L.PREF_QUESTIONS.length}</span>
+        </div>
+        ${say(q.say)}
+        <h1 class="ptitle">${esc(q.title)}</h1>
+        <div class="opts">${q.options.map(o => `
+          <button class="opt ${cur === o.v ? 'on' : ''}" data-pk="${q.key}" data-pv="${esc(o.v)}" aria-pressed="${cur === o.v}">
+            ${o.icon ? `<span class="ic" aria-hidden="true">${o.icon}</span>` : ''}<span>${esc(o.v)}${o.sub ? `<small>${esc(o.sub)}</small>` : ''}</span></button>`).join('')}</div>
+        <button class="btn main" data-act="${last ? 'pref-done' : 'pref-next'}" ${cur ? '' : 'disabled'}>${last ? '추천 받기' : '다음'}</button>`;
+    },
+  },
+
+  result: {
+    html: () => {
+      if (!state.oreums) return VIEWS.today.html();
+      const p = state.prefs, ai = state.ai, shown = ai.result || { source: 'rule', recs: L.recommend(state.oreums, p, { transport: state.trip.transport || '렌터카', weather: state.weather }) };
+      const on = AI.aiEnabled(AI_CONFIG);
+      const slot = ai.status === 'loading'
+        ? `<section class="card aislot" aria-live="polite"><b>🤖 AI 추천</b><span class="small">귤이가 고르는 중이에요…</span></section>`
+        : shown.source === 'ai'
+          ? `<section class="card aislot"><b>🤖 AI가 골랐어요</b><span class="small">${esc(shown.summary)}</span></section>`
+          : `<section class="card aislot"><b>🤖 AI 추천</b>
+              <span class="small">${esc(shown.notice || (on ? '규칙 추천을 먼저 보여 드려요. AI에게도 물어볼 수 있어요.' : '지금은 연결하지 않았어요. 규칙 추천을 보여 드려요.'))}</span>
+              <button class="btn line" data-act="ask-ai" ${on ? '' : 'disabled'}>${on ? 'AI에게 추천 받기' : 'AI 추천 (연결 안 함)'}</button></section>`;
+      return `
+        <div class="top"><button class="back" data-act="to-prefs-last" aria-label="질문으로 돌아가기">‹</button><h1>이 오름 어때요?</h1></div>
+        ${say(`${p.with}, ${p.walk}, ${p.time}, ${p.view}. 이 답에 맞춰 세 곳 골랐어요.`)}
+        ${state.weather.kind === 'rain' ? `<div class="tip">☔ 비 오는 날이라 비에 약한 오름은 뺐어요. ${L.hourLabel(state.weather.until)}에 그쳐요.</div>` : ''}
+        ${p.walk === '좀 피곤해요' ? `<div class="tip">컨디션이 좋지 않아서 어렵거나 오래 걷는 오름은 뺐어요.</div>` : ''}
+        ${slot}
+        ${shown.recs.map((r, i) => { const o = r.oreum; return `
+          <article class="card rec">
+            <h3><span class="rank">${i + 1}</span>${esc(o.name)}${r.score != null ? `<span class="score">${r.score}/10점</span>` : '<span class="score">AI 추천</span>'}</h3>
+            <div class="small" style="margin:4px 0 0">${esc(o.region)} · ${esc(o.difficulty)} · ${esc(o.walking_time)}</div>
+            <div class="why">👍 ${esc(r.reason)}</div>
+            ${r.course_note ? `<p class="course-note">🚶 ${esc(r.course_note)}</p>` : ''}
+            <p class="small" style="margin:0 0 8px">${esc(o.summary)}</p>
+            ${o.notice ? `<div class="warnnote">⚠️ ${esc(o.notice)}${L.needsConfirm(o) ? ' 가기 전에 확인해 주세요.' : ''}</div>` : ''}
+            <div>${o.mood_tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
+            <button class="btn line" data-act="see-map" data-id="${o.id}" style="margin-top:10px">지도에서 보기</button>
+          </article>`; }).join('')}
+        <button class="btn ghost" data-act="start-prefs">다시 고르기</button>`;
+    },
+  },
+
   soon: {
     html: () => `
       <div class="top"><h1>준비 중이에요</h1></div>
@@ -522,9 +602,10 @@ document.addEventListener('click', e => {
   if (d.lang) { state.trip.lang = d.lang; render(); }
   else if (d.transport) { state.trip.transport = d.transport; render(); }
   else if (d.companion) { state.trip.companion = d.companion; render(); }
+  else if (d.pk) { state.prefs[d.pk] = d.pv; render(); }
   else if (d.tab) go(d.tab);
-  else if (d.demo === 'rain' || d.demo === 'clear') { state.weather = L.WEATHER[d.demo]; render(); }
-  else if (d.demo === 'reset') { state.trip.transport = ''; state.trip.companion = ''; state.trip.notify = null; go('hello', { errors: [], movedOriginal: false, fixed: null, weather: L.WEATHER.rain, picks: [], selected: null, listView: false, layer: null }); }
+  else if (d.demo === 'rain' || d.demo === 'clear') { state.weather = L.WEATHER[d.demo]; state.ai = { status: 'idle', result: null }; render(); }
+  else if (d.demo === 'reset') { state.trip.transport = ''; state.trip.companion = ''; state.trip.notify = null; go('hello', { errors: [], movedOriginal: false, fixed: null, weather: L.WEATHER.rain, picks: [], selected: null, listView: false, layer: null, prefStep: 0, prefs: L.emptyPrefs(), ai: { status: 'idle', result: null } }); }
   else if (d.act) ACTS[d.act]?.(d);
 });
 
@@ -544,6 +625,19 @@ const ACTS = {
   'notify-yes': () => { state.trip.notify = true; go('ready'); },
   'notify-no': () => { state.trip.notify = false; go('ready'); },
   'to-today': () => go('today'),
+  'start-prefs': () => go('prefs', { prefStep: 0, ai: { status: 'idle', result: null } }),
+  'pref-back': () => state.prefStep ? go('prefs', { prefStep: state.prefStep - 1 }) : go('today'),
+  'pref-next': () => { if (state.prefs[L.PREF_QUESTIONS[state.prefStep].key]) go('prefs', { prefStep: state.prefStep + 1 }); },
+  'pref-done': () => { if (L.PREF_QUESTIONS.every(q => state.prefs[q.key])) go('result', { ai: { status: 'idle', result: null } }); },
+  'ask-ai': async () => {
+    if (state.ai.status === 'loading') return;
+    state.ai = { status: 'loading', result: null }; render();
+    const result = await AI.getRecommendations({ prefs: { ...state.prefs }, oreums: state.oreums, transport: state.trip.transport || '렌터카', weather: state.weather, cfg: AI_CONFIG });
+    if (state.screen !== 'result') return;   // 기다리는 사이 다른 화면으로 갔으면 그대로 둔다
+    state.ai = { status: 'done', result }; render();
+  },
+  'to-prefs-last': () => go('prefs', { prefStep: L.PREF_QUESTIONS.length - 1 }),
+  'see-map': d => go('map', { layer: 'oreum', selected: Number(d.id), listView: false }),
   'to-planb': () => go('planb'),
   'reload': () => { state.loadError = ''; render(); loadOreums(); },
   'move-original': () => { state.movedOriginal = true; render(); toast('원래 일정을 오후 3시 30분으로 옮겼어요.'); },

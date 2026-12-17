@@ -117,7 +117,20 @@ export const PLACES = [
   { key: '건입동', x: 200, y: 50 },
   { key: '상천리', x: 102, y: 160 },
   { key: '고성리', x: 322, y: 122 },
-  // 오름 (oreums.json)
+  // 오름 (oreums.json) — 읍·면 이름보다 구체적인 리·동은 앞에 둔다
+  { key: '유수암리', x: 108, y: 100 },
+  { key: '금악리', x: 68, y: 125 },
+  { key: '교래리', x: 215, y: 90 },
+  { key: '선흘리', x: 244, y: 80 },
+  { key: '한남리', x: 232, y: 150 },
+  { key: '수망리', x: 242, y: 148 },
+  { key: '도두1동', x: 148, y: 55 },
+  { key: '상모리', x: 70, y: 188 },
+  { key: '삼달리', x: 316, y: 128 },
+  { key: '동종달리', x: 283, y: 106 },
+  { key: '창천리', x: 85, y: 172 },
+  { key: '해안동', x: 140, y: 98 },
+  { key: '하원동', x: 150, y: 142 },
   { key: '애월읍', x: 95, y: 105 },
   { key: '세화리', x: 275, y: 84 },
   { key: '종달리', x: 289, y: 96 },
@@ -287,4 +300,76 @@ export function dayPlans(places, oreums, { amStart = '10:00', pmStart = '15:00',
     pick.stops.forEach(s => used.add(s.id));
     return pick;
   });
+}
+
+// ───────── 취향 입력 (질문 4개) ─────────
+// 질문마다 버튼으로 고른다. 말투는 docs/콘셉트.md (귤이: 짧은 존댓말, 문장 하나에 정보 하나)
+export const PREF_QUESTIONS = [
+  { key: 'with', title: '누구와 가나요?', say: '먼저 같이 가는 사람을 알려 주세요.',
+    options: [{ v: '혼자', icon: '🙋' }, { v: '커플', icon: '💑' }, { v: '가족', icon: '👨‍👩‍👧' }, { v: '친구', icon: '🧑‍🤝‍🧑' }] },
+  { key: 'walk', title: '오늘 컨디션은 어때요?', say: '몸 상태에 맞는 길로 골라 드릴게요.',
+    options: [{ v: '좀 피곤해요', sub: '30분 안쪽으로 걸어요' }, { v: '보통이에요', sub: '1시간 안팎으로 걸어요' }, { v: '쌩쌩해요', sub: '2시간 넘게 걸어도 좋아요' }] },
+  { key: 'time', title: '시간은 얼마나 있나요?', say: '오늘 쓸 수 있는 시간만 알려 주세요.',
+    options: [{ v: '2시간 안팎' }, { v: '반나절', sub: '3~4시간' }, { v: '하루 종일' }] },
+  { key: 'view', title: '어떤 풍경을 보고 싶나요?', say: '마지막이에요. 풍경 하나만 골라 주세요.',
+    options: [{ v: '일출', icon: '🌅' }, { v: '노을', icon: '🌇' }, { v: '억새', icon: '🌾' }, { v: '숲길', icon: '🌲' }, { v: '바다 전망', icon: '🌊' }] },
+];
+export const emptyPrefs = () => ({ with: '', walk: '', time: '', view: '' });
+
+// ───────── 취향 추천 (규칙 점수) ─────────
+// 점수 규칙은 docs/추천규칙.md 표와 같다. 바꾸면 문서도 함께 고친다.
+export const REC_RULES = { view: 4, walk: 2, with: 2, time: 2, walkNear: 1 };   // 맞을 때 더하는 점수 (최대 10점). walkNear는 한도를 조금 넘을 때
+export const WALK_LIMIT = { '좀 피곤해요': 40, '보통이에요': 70, '쌩쌩해요': Infinity };   // 왕복 걷는 시간 한도(분)
+export const TIME_BUDGET = { '2시간 안팎': 120, '반나절': 240, '하루 종일': 480 };         // 쓸 수 있는 시간(분)
+export const WALK_NEAR_RATIO = 1.5;        // 한도의 1.5배까지는 '조금 넘음'으로 1점
+export const WALK_TARGET = { '좀 피곤해요': 40, '보통이에요': 70, '쌩쌩해요': 100 };   // 동점일 때 이 길이에 가까운 코스 먼저
+const WITH_PHRASE = { '혼자': '혼자 가기 좋', '커플': '둘이 가기 좋', '가족': '가족과 가기 좋', '친구': '친구와 가기 좋' };
+const WALK_PHRASE = { '좀 피곤해요': '부담 없', '보통이에요': '무리 없', '쌩쌩해요': '쌩쌩한 날 걷기 좋' };
+
+// 오름 하나가 답과 얼마나 맞는지: { score, matched: ['view','walk','with','time'] }
+export function scoreOreum(o, prefs, transport = '렌터카') {
+  const matched = [];
+  if ((o.mood_tags || []).includes(prefs.view)) matched.push('view');
+  const lim = WALK_LIMIT[prefs.walk] ?? 0;
+  if (walkTotal(o) <= lim) matched.push('walk');
+  else if (walkTotal(o) <= lim * WALK_NEAR_RATIO) matched.push('walkNear');
+  if ((o.companions || []).includes(prefs.with)) matched.push('with');
+  if (walkTotal(o) + 2 * fromStay(o, transport).min <= (TIME_BUDGET[prefs.time] ?? 0)) matched.push('time');
+  return { score: matched.reduce((n, k) => n + REC_RULES[k], 0), matched };
+}
+
+// 고른 답에 맞춘 추천 이유 한 줄 (많아야 세 가지, 풍경 → 체력 → 동행 → 시간 순)
+export function reasonLine(o, prefs, matched) {
+  // [이어지는 말, 끝나는 말]
+  const part = {
+    view: [`${prefs.view} 풍경이 좋고`, `${prefs.view} 풍경이 좋아요`],
+    walk: [`왕복 ${walkTotal(o)}분이라 ${WALK_PHRASE[prefs.walk]}고`, `왕복 ${walkTotal(o)}분이라 ${WALK_PHRASE[prefs.walk]}어요`],
+    walkNear: [`왕복 ${walkTotal(o)}분, 조금 길지만 천천히 걸으면 되고`, `왕복 ${walkTotal(o)}분, 조금 길지만 천천히 걸으면 돼요`],
+    with: [`${WITH_PHRASE[prefs.with]}고`, `${WITH_PHRASE[prefs.with]}아요`],
+    time: [`${prefs.time}이면 충분하고`, `${prefs.time}이면 충분해요`],
+  };
+  const parts = ['view', 'walk', 'walkNear', 'with', 'time'].filter(k => matched.includes(k)).slice(0, 3);
+  if (!parts.length) return '고른 답과 딱 맞진 않지만 무난하게 다녀오기 좋아요.';
+  return parts.map((k, i) => part[k][i === parts.length - 1 ? 1 : 0]).join(', ') + '.';
+}
+
+// 추천에서 아예 빼는 오름 (점수와 별개의 안전 규칙)
+export const TIRED_MAX_ROUND_TRIP = 90;   // '좀 피곤해요'면 어려움이거나 왕복 이 시간을 넘는 오름은 뺀다
+export function eligible(o, prefs, weather) {
+  if (prefs.walk === '좀 피곤해요' && (o.difficulty === '어려움' || walkTotal(o) > TIRED_MAX_ROUND_TRIP)) return false;
+  if (weather?.kind === 'rain' && !o.rain_ok) return false;   // 비 오는 날은 비에 약한 오름을 뺀다
+  return true;
+}
+// 예약·입장료·통제처럼 가기 전에 확인해야 하는 안내인지
+export const needsConfirm = o => /예약|입장료|통제|제한/.test(o?.notice || '');
+
+// 점수 높은 순 3곳. 점수가 같으면 걷는 길이가 고른 컨디션의 목표 길이에 가까운 곳, 그래도 같으면 oreums.json 순서
+export function recommend(oreums, prefs, { transport = '렌터카', max = 3, weather = null } = {}) {
+  const gap = o => Math.abs(walkTotal(o) - (WALK_TARGET[prefs.walk] ?? 60));
+  return oreums
+    .filter(o => eligible(o, prefs, weather))
+    .map((o, i) => ({ o, i, ...scoreOreum(o, prefs, transport) }))
+    .sort((a, b) => b.score - a.score || gap(a.o) - gap(b.o) || a.i - b.i)
+    .slice(0, max)
+    .map(({ o, score, matched }) => ({ oreum: o, score, matched, reason: reasonLine(o, prefs, matched) }));
 }
