@@ -11,6 +11,13 @@ export const SHARE_CONFIG = {
   url: '',
 };
 
+// 오름 도우미(챗봇) 연결 설정. 지금은 '연결 안 함'이에요. 키는 여기에 적지 않아요.
+export const HELPER_CONFIG = {
+  mode: 'off',          // 'off' = 연결 안 함 · 'proxy' = 중계 서버로 질문을 보냄
+  endpoint: '',         // 중계 서버 주소. 예: 'https://example.com/api/chat'
+  timeoutMs: 15000,     // 이 시간 안에 답이 없으면 실패 안내를 보여 준다
+};
+
 export const AI_CONFIG = {
   mode: 'off',                                   // 'off' = 연결 안 함(규칙 추천만) · 'proxy' = 중계 서버로 AI 요청
   endpoint: '',                                  // 중계 서버 주소. 예: 'https://example.com/api/recommend'
