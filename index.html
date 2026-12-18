@@ -89,18 +89,26 @@
   .aislot { border: 1.5px dashed var(--line); background: transparent; }
   .aislot b { display: block; margin-bottom: 2px; }
   .aislot .btn { margin-top: 10px; }
-  /* 오름 도우미 대화 */
-  .chat { display: flex; flex-direction: column; height: 100%; padding: 4px 20px 0; }
-  .chat .top { flex: none; margin-bottom: 4px; }
-  .chatlog { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 8px 0 12px; }
+  /* 오름 도우미: 오른쪽 아래에 떠 있는 버튼 + 눌러서 여는 대화창 */
+  .fab { position: absolute; right: 16px; bottom: 92px; z-index: 20; width: 56px; height: 56px; border-radius: 50%; border: none; cursor: pointer;
+    background: var(--sea); color: #fff; font-size: 26px; line-height: 1; box-shadow: 0 6px 16px rgba(15,124,134,.4); display: flex; align-items: center; justify-content: center; }
+  .fab.low { bottom: 20px; }
+  .fab:active { transform: scale(.95); }
+  .fab[hidden], .hpanel[hidden] { display: none; }
+  .hpanel { position: absolute; left: 10px; right: 10px; bottom: 10px; top: 56px; z-index: 30; background: var(--cream); border-radius: 24px;
+    box-shadow: 0 10px 34px rgba(0,0,0,.28); display: flex; flex-direction: column; overflow: hidden; }
+  .hhead { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 16px; background: var(--sea); color: #fff; }
+  .hhead b { flex: 1; font-size: 17px; }
+  .hhead button { border: none; background: rgba(255,255,255,.2); color: #fff; width: 44px; height: 44px; border-radius: 50%; font-size: 20px; cursor: pointer; }
+  .chatlog { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; }
   .bub { max-width: 84%; padding: 10px 13px; border-radius: 18px; font-size: 15px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
   .bub.bot { align-self: flex-start; background: var(--white); border-bottom-left-radius: 6px; }
   .bub.me { align-self: flex-end; background: var(--sea); color: #fff; border-bottom-right-radius: 6px; }
   .bub.wait { color: var(--ink-2); }
-  .chatbar { flex: none; display: flex; gap: 8px; align-items: center; padding: 10px 0 16px; border-top: 1px solid var(--line); }
+  .chatbar { flex: none; display: flex; gap: 8px; align-items: center; padding: 10px 12px 14px; border-top: 1px solid var(--line); background: var(--cream); }
   .chatbar .field { flex: 1; min-width: 0; }
   .chatbar .btn { width: auto; flex: none; padding: 0 18px; min-height: 48px; }
-  .chatnote { flex: none; font-size: 13px; color: var(--ink-2); margin: 0 0 6px; }
+  .chatnote { flex: none; font-size: 13px; color: var(--ink-2); margin: 0; padding: 0 16px 6px; }
   .field { width: 100%; border: 2px solid var(--line); border-radius: 12px; padding: 12px 14px; min-height: 44px; font-size: 16px; font-family: inherit; background: var(--white); color: inherit; }
 .warnnote { background: #F6E3E0; color: var(--warn); border-radius: 12px; padding: 8px 10px; font-size: 13px; margin: 0 0 8px; }
   .course-note { font-size: 13.5px; color: var(--ink-2); margin: 0 0 8px; }
@@ -212,6 +220,8 @@
     <button data-tab="together"><span>💸</span>함께</button>
     <button data-tab="me"><span>🙂</span>내 여행</button>
   </nav>
+  <button class="fab" id="helper-fab" data-act="helper-open" aria-label="오름 도우미 열기" aria-haspopup="dialog" hidden>💬</button>
+  <section class="hpanel" id="helper-panel" role="dialog" aria-label="오름 도우미" hidden></section>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>
 
@@ -263,6 +273,7 @@ const state = {
   fixed: null,            // 오늘 일정으로 정한 코스
   prefStep: 0,            // 취향 입력: 지금 몇 번째 질문 (0~3)
   prefs: L.emptyPrefs(),  // 취향 입력 답
+  helperOpen: false,      // 오름 도우미 대화창이 열려 있나
   helper: { msgs: [{ role: 'assistant', text: HELPER.GREETING, local: true }], busy: false, draft: '' },   // 오름 도우미 대화
   shareName: '',          // 결과 복사 글에 넣을 받는 사람 이름
   ai: { status: 'idle', result: null },   // AI 추천 상태: idle · loading · done (done이면 result.source가 'ai' 또는 'rule')
@@ -326,7 +337,37 @@ function render() {
   $tabbar.hidden = !tab;
   $tabbar.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   view.after?.();
+  renderHelperButton();
   renderDemo();
+}
+
+// ───────── 오름 도우미 (오른쪽 아래 떠 있는 버튼 + 대화창) ─────────
+const NO_HELPER_ON = ['hello', 'trip', 'notify', 'ready'];   // 처음 시작하는 화면에서는 숨긴다
+const $fab = document.getElementById('helper-fab'), $hpanel = document.getElementById('helper-panel');
+
+function renderHelperButton() {
+  $fab.hidden = state.helperOpen || NO_HELPER_ON.includes(state.screen);
+  $fab.classList.toggle('low', $tabbar.hidden);   // 아래 탭이 없는 화면에서는 더 아래로
+  if (NO_HELPER_ON.includes(state.screen) && state.helperOpen) { state.helperOpen = false; $hpanel.hidden = true; }
+}
+
+function renderHelperPanel() {
+  const h = state.helper, on = HELPER.helperEnabled(HELPER_CONFIG);
+  $hpanel.hidden = !state.helperOpen;
+  if (!state.helperOpen) return;
+  const bubbles = h.msgs.map(m => `<div class="bub ${m.role === 'user' ? 'me' : 'bot'}">${esc(m.text)}</div>`).join('')
+    + (h.busy ? `<div class="bub bot wait" aria-live="polite">${HELPER.WAITING}</div>` : '');
+  $hpanel.innerHTML = `
+    <div class="hhead"><b>오름 도우미</b><button data-act="helper-close" aria-label="대화창 닫기">✕</button></div>
+    <div class="chatlog" id="chatlog" role="log" aria-label="대화">${bubbles}</div>
+    ${on ? '' : `<p class="chatnote">${HELPER.OFF_NOTICE}</p>`}
+    <div class="chatbar">
+      <input class="field" id="helper-input" maxlength="${HELPER.LIMIT.question}" autocomplete="off" aria-label="질문 입력"
+        placeholder="${on ? '오름에 대해 물어보세요' : HELPER.OFF_NOTICE}" value="${esc(h.draft)}" ${on && !h.busy ? '' : 'disabled'}>
+      <button class="btn main" data-act="helper-send" ${on && !h.busy ? '' : 'disabled'}>보내기</button>
+    </div>`;
+  const log = document.getElementById('chatlog'); log.scrollTop = log.scrollHeight;
+  const inp = document.getElementById('helper-input'); if (!inp.disabled) inp.focus();
 }
 
 // ───────── S1 첫 실행 ─────────
@@ -418,7 +459,6 @@ const VIEWS = {
         ${banner ? `<p class="small" style="margin:4px 2px 0">바람은 ${esc(w.wind)} · ${esc(line.after)}</p>`
                  : `<section class="card wx"><span class="ic">${w.icon}</span><div><b>${esc(line.main)}</b><span class="small">${esc(line.after)}</span></div></section>`}
         <button class="row" data-act="start-prefs"><span style="font-size:22px">🧭</span><span><b>내 취향에 맞는 오름 찾기</b><span class="small">질문 4개만 답해 주세요.</span></span><span class="go">›</span></button>
-        <button class="row" data-act="open-helper"><span style="font-size:22px">💬</span><span><b>오름 도우미에게 물어보기</b><span class="small">궁금한 오름을 물어보세요.</span></span><span class="go">›</span></button>
         <div class="sec">원래 일정</div>
         ${state.fixed ? `
         <section class="card plan dim">
@@ -609,30 +649,6 @@ const VIEWS = {
     },
   },
 
-  helper: {
-    noPad: true,
-    html: () => {
-      const h = state.helper, on = HELPER.helperEnabled(HELPER_CONFIG);
-      const bubbles = h.msgs.map(m => `<div class="bub ${m.role === 'user' ? 'me' : 'bot'}">${esc(m.text)}</div>`).join('')
-        + (h.busy ? `<div class="bub bot wait" aria-live="polite">${HELPER.WAITING}</div>` : '');
-      return `
-        <div class="chat">
-          <div class="top"><button class="back" data-act="helper-back" aria-label="오늘로 돌아가기">‹</button><h1>오름 도우미</h1></div>
-          <div class="chatlog" id="chatlog" role="log" aria-label="대화">${bubbles}</div>
-          ${on ? '' : `<p class="chatnote">${HELPER.OFF_NOTICE}</p>`}
-          <div class="chatbar">
-            <input class="field" id="helper-input" maxlength="${HELPER.LIMIT.question}" autocomplete="off" aria-label="질문 입력"
-              placeholder="${on ? '오름에 대해 물어보세요' : HELPER.OFF_NOTICE}" value="${esc(h.draft)}" ${on && !h.busy ? '' : 'disabled'}>
-            <button class="btn main" data-act="helper-send" ${on && !h.busy ? '' : 'disabled'}>보내기</button>
-          </div>
-        </div>`;
-    },
-    after: () => {
-      const log = document.getElementById('chatlog'); if (log) log.scrollTop = log.scrollHeight;
-      const inp = document.getElementById('helper-input'); if (inp && !inp.disabled) inp.focus();
-    },
-  },
-
   soon: {
     html: () => `
       <div class="top"><h1>준비 중이에요</h1></div>
@@ -658,11 +674,12 @@ document.addEventListener('click', e => {
   else if (d.pk) { state.prefs[d.pk] = d.pv; render(); }
   else if (d.tab) go(d.tab);
   else if (d.demo === 'rain' || d.demo === 'clear') { state.weather = L.WEATHER[d.demo]; state.ai = { status: 'idle', result: null }; render(); }
-  else if (d.demo === 'reset') { state.trip.transport = ''; state.trip.companion = ''; state.trip.notify = null; go('hello', { errors: [], movedOriginal: false, fixed: null, weather: L.WEATHER.rain, picks: [], selected: null, listView: false, layer: null, prefStep: 0, prefs: L.emptyPrefs(), ai: { status: 'idle', result: null }, helper: { msgs: [{ role: 'assistant', text: HELPER.GREETING, local: true }], busy: false, draft: '' } }); }
+  else if (d.demo === 'reset') { state.trip.transport = ''; state.trip.companion = ''; state.trip.notify = null; go('hello', { errors: [], movedOriginal: false, fixed: null, weather: L.WEATHER.rain, picks: [], selected: null, listView: false, layer: null, prefStep: 0, prefs: L.emptyPrefs(), ai: { status: 'idle', result: null }, helper: { msgs: [{ role: 'assistant', text: HELPER.GREETING, local: true }], busy: false, draft: '' }, helperOpen: false }); $hpanel.hidden = true; }
   else if (d.act) ACTS[d.act]?.(d);
 });
 
 document.addEventListener('keydown', e => {
+  if (state.helperOpen && e.key === 'Escape') { ACTS['helper-close'](); return; }
   if (e.target.id === 'helper-input' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ACTS['helper-send'](); return; }   // 한글 입력 중 Enter는 글자 확정이라 무시
   const pin = e.target.closest?.('g[data-pin]');
   if (pin && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pin.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
@@ -696,17 +713,17 @@ const ACTS = {
     try { await navigator.clipboard.writeText(text); toast('복사했어요. 카톡에 붙여 넣으세요.'); }
     catch { toast('복사가 안 돼요. 화면을 캡처해 보내 주세요.'); }
   },
-  'open-helper': () => go('helper'),
-  'helper-back': () => go('today'),
+  'helper-open': () => { state.helperOpen = true; renderHelperButton(); renderHelperPanel(); },
+  'helper-close': () => { state.helperOpen = false; renderHelperPanel(); renderHelperButton(); $fab.focus(); },
   'helper-send': async () => {
     const h = state.helper, q = h.draft.trim();
     if (!q || h.busy || !HELPER.helperEnabled(HELPER_CONFIG)) return;
     const messages = HELPER.messagesForRequest(h.msgs, q);
-    h.msgs.push({ role: 'user', text: q }); h.draft = ''; h.busy = true; render();
+    h.msgs.push({ role: 'user', text: q }); h.draft = ''; h.busy = true; renderHelperPanel();
     const r = await HELPER.askHelper({ messages, cfg: HELPER_CONFIG });
     h.busy = false;
     h.msgs.push(r.ok ? { role: 'assistant', text: r.answer } : { role: 'assistant', text: HELPER.FAIL_TEXT, local: true });
-    if (state.screen === 'helper') render();   // 기다리는 사이 다른 화면으로 갔으면 그대로 둔다
+    renderHelperPanel();   // 대화창이 닫혀 있으면 그리지 않고, 다시 열 때 답이 보인다
   },
   'to-prefs-last': () => go('prefs', { prefStep: L.PREF_QUESTIONS.length - 1 }),
   'see-map': d => go('map', { layer: 'oreum', selected: Number(d.id), listView: false }),
