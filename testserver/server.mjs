@@ -2,7 +2,7 @@
 //  - 프로젝트 파일을 보여 주고, config.js만 'AI 연결함' 설정으로 바꿔서 내려준다 (실제 config.js는 그대로)
 //  - POST /api/recommend 요청을 .testai/queue/<id>.req.json 으로 적어 두고,
 //    AI 역할을 맡은 하위 에이전트가 <id>.res.json 을 써 주면 그 내용을 화면에 돌려준다
-//  - POST /api/chat 은 오름 도우미(챗봇): 서버가 prompts/helper-prompt.md 와 oreums.json 을 읽어 붙여
+//  - POST /api/chat 은 오름 도우미(챗봇): 서버가 prompts/system-prompt.md(코스 도우미 모드)와 oreums.json 을 읽어 붙여
 //    .testai/chat/<id>.req.json 으로 적어 두고, 챗봇 역할 에이전트가 <id>.res.json({answer})을 써 주면 돌려준다
 import http from 'node:http';
 import { readFile, writeFile, stat, mkdir } from 'node:fs/promises';
@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { flaggedFields } from '../js/ai.js';
+import { candidatesFor } from '../js/ai.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const QUEUE = path.join(ROOT, '.testai', 'queue');
@@ -61,9 +61,9 @@ http.createServer(async (req, res) => {
         && msgs.every(m => (m?.role === 'user' || m?.role === 'assistant') && typeof m.text === 'string' && m.text.length <= 500);
       if (!okMsgs || msgs[msgs.length - 1].role !== 'user') return send(res, 400, JSON.stringify({ error: 'messages가 올바르지 않아요' }));
       // 챗봇은 서버에 저장된 oreums.json과 helper-prompt.md만 근거로 삼는다 (화면이 보낸 데이터는 쓰지 않는다)
-      // needs_check에서 걸린 칸 이름은 unverified로 따로 알려 준다(같은 데이터에서 뽑은 것, 새 정보는 아님)
-      const data = JSON.parse(await readFile(path.join(ROOT, 'oreums.json'), 'utf8')).map(o => ({ ...o, unverified: [...flaggedFields(o)] }));
-      const system = await readFile(path.join(ROOT, 'prompts', 'helper-prompt.md'), 'utf8');
+      // 추천과 같은 방식으로 oreums.json에서 뽑는다(왕복 분, 확인 필요 칸은 unverified로 표시)
+      const data = candidatesFor(JSON.parse(await readFile(path.join(ROOT, 'oreums.json'), 'utf8')));
+      const system = await readFile(path.join(ROOT, 'prompts', 'system-prompt.md'), 'utf8');   // '코스 도우미 모드'
       const id = Date.now() + '-' + randomUUID().slice(0, 6);
       const resFile = path.join(CHAT, `${id}.res.json`);
       await writeFile(path.join(CHAT, `${id}.req.json`), JSON.stringify({ system, data, messages: msgs }, null, 2));

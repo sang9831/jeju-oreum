@@ -53,7 +53,40 @@ test('보내기: 성공·서버 오류·시간 초과·연결 안 함', async ()
   assert.deepEqual(await H.askHelper({ messages: [], cfg: { mode: 'off' } }), { ok: false, error: 'off' });
 });
 
-test('챗봇 지시문: 역할·범위·없는 정보 문구·되묻기 금지', async () => {
-  const s = await readFile(new URL('../prompts/helper-prompt.md', import.meta.url), 'utf8');
-  for (const w of ['챗봇', '저장된 정보에는 없어요.', '되묻지', '코스', 'oreums.json', 'needs_check', '{ "answer"']) assert.ok(s.includes(w), w);
+test('코스 카드: 이름·시간·난이도는 데이터에서, 이유는 AI 글에서', async () => {
+  const oreums = JSON.parse(await readFile(new URL('../oreums.json', import.meta.url), 'utf8'));
+  const v = H.cardsFromCourse({ conditions: { transport: '렌터카', time: '반나절', with: '커플' },
+    stops: [{ id: 4, reason: '능선이 부드러워요.' }, { id: 4, reason: '중복' }, { id: 9999, reason: '없는 오름' }, { id: 3, reason: '' }] }, oreums);
+  assert.equal(v.conditions, '렌터카 · 반나절 · 커플');
+  assert.deepEqual(v.cards.map(c => [c.order, c.name]), [[1, '용눈이오름'], [2, '다랑쉬오름']]);   // 중복·없는 오름은 뺀다
+  assert.equal(v.cards[0].reason, '능선이 부드러워요.');
+  assert.ok(v.cards[1].reason.length > 0);                                                     // 이유가 비면 저장된 소개 첫 문장
+  assert.match(v.cards[0].time, /^왕복 \d+분$|확인 필요/);
+  assert.match(v.cards[0].difficulty, /쉬움|보통|어려움/);
+  assert.equal(H.cardsFromCourse({ stops: [{ id: 9999 }] }, oreums), null);
+  assert.equal(H.cardsFromCourse(null, oreums), null);
+  const many = H.cardsFromCourse({ stops: oreums.slice(0, 8).map(o => ({ id: o.id, reason: 'x' })) }, oreums);
+  assert.equal(many.cards.length, H.LIMIT.stops);
+});
+
+test('조건 한 줄: 모르는 것은 빼고, 다 모르면 안내', () => {
+  assert.equal(H.conditionLine({ transport: '렌터카', time: '미정', with: '가족' }), '렌터카 · 가족');
+  assert.equal(H.conditionLine({}), H.CONDITION_NONE);
+});
+
+test('답에 course가 있으면 함께 돌려준다', () => {
+  const r = H.parseAnswer('{"answer":"가세요.","course":{"stops":[{"id":4,"reason":"a"}]}}');
+  assert.equal(r.ok, true); assert.equal(r.course.stops[0].id, 4);
+  assert.equal('course' in H.parseAnswer('{"answer":"네"}'), false);
+});
+
+test('다음 질문에 실을 코스 요약이 짧다', () => {
+  const view = { conditions: '렌터카 · 반나절', cards: [{ order: 1, name: '용눈이오름' }, { order: 2, name: '다랑쉬오름' }] };
+  const c = H.courseContext('가세요.', view);
+  assert.match(c, /1\. 용눈이오름, 2\. 다랑쉬오름/); assert.ok(c.length <= 480);
+});
+
+test('시스템 프롬프트: 코스 도우미 모드(되묻기·고르기·없을 때·카드 형식)', async () => {
+  const s = await readFile(new URL('../prompts/system-prompt.md', import.meta.url), 'utf8');
+  for (const w of ['코스 도우미 모드', '한두 개만', '저장된 정보에는 없어요.', '"course"', '"stops"', '"conditions"', '대안']) assert.ok(s.includes(w), w);
 });

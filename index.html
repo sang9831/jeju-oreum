@@ -108,6 +108,17 @@
   .chatbar { flex: none; display: flex; gap: 8px; align-items: center; padding: 10px 12px 14px; border-top: 1px solid var(--line); background: var(--cream); }
   .chatbar .field { flex: 1; min-width: 0; }
   .chatbar .btn { width: auto; flex: none; padding: 0 18px; min-height: 48px; }
+  .bub.course { max-width: 100%; align-self: stretch; background: transparent; padding: 0; white-space: normal; }
+  .bub.course .say { margin-bottom: 2px; background: var(--white); padding: 10px 13px; border-radius: 18px 18px 18px 6px; font-size: 15px; line-height: 1.55; display: inline-block; max-width: 92%; }
+  .cond { margin: 0 0 8px; padding: 8px 12px; border-radius: 12px; background: var(--sea-soft); color: var(--sea-ink); font-size: 14px; font-weight: 600; }
+  .ccard { display: flex; gap: 10px; background: var(--white); border-radius: 14px; padding: 11px 12px; margin-top: 8px; box-shadow: 0 0 0 1px var(--line); }
+  .ccard .no { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--sea); color: #fff; font-weight: 700; font-size: 14px; display: flex; align-items: center; justify-content: center; }
+  .ccard b { display: block; font-size: 16px; }
+  .ccard .meta { font-size: 13.5px; color: var(--ink-2); margin: 2px 0 3px; }
+  .ccard .why { font-size: 14.5px; line-height: 1.5; }
+  .cacts { display: flex; gap: 8px; margin-top: 10px; }
+  .cacts .btn { flex: 1; width: auto; min-height: 44px; padding: 0 8px; font-size: 14.5px; }
+  .cacts .btn[disabled] { opacity: .55; }
   .chatnote { flex: none; font-size: 13px; color: var(--ink-2); margin: 0; padding: 0 16px 6px; }
   .field { width: 100%; border: 2px solid var(--line); border-radius: 12px; padding: 12px 14px; min-height: 44px; font-size: 16px; font-family: inherit; background: var(--white); color: inherit; }
 .warnnote { background: #F6E3E0; color: var(--warn); border-radius: 12px; padding: 8px 10px; font-size: 13px; margin: 0 0 8px; }
@@ -355,7 +366,19 @@ function renderHelperPanel() {
   const h = state.helper, on = HELPER.helperEnabled(HELPER_CONFIG);
   $hpanel.hidden = !state.helperOpen;
   if (!state.helperOpen) return;
-  const bubbles = h.msgs.map(m => `<div class="bub ${m.role === 'user' ? 'me' : 'bot'}">${esc(m.text)}</div>`).join('')
+  const courseBubble = (m, i) => `
+    <div class="bub course">
+      <div class="cond" aria-label="내 조건">내 조건 · ${esc(m.view.conditions)}</div>
+      <div class="say">${esc(m.text)}</div>
+      <ol style="list-style:none;margin:0;padding:0">${m.view.cards.map(c => `
+        <li class="ccard"><span class="no" aria-label="${c.order}번째">${c.order}</span>
+          <div><b>${esc(c.name)}</b><div class="meta">${esc(c.time)} · 난이도 ${esc(c.difficulty)}</div><div class="why">${esc(c.reason)}</div></div></li>`).join('')}</ol>
+      <div class="cacts">
+        <button class="btn main" data-act="helper-pick" data-i="${i}" ${m.chosen ? 'disabled' : ''}>${m.chosen ? '정했어요' : '이 코스로 정하기'}</button>
+        <button class="btn line" data-act="helper-change" data-i="${i}">조건 바꾸기</button>
+      </div>
+    </div>`;
+  const bubbles = h.msgs.map((m, i) => m.view ? courseBubble(m, i) : `<div class="bub ${m.role === 'user' ? 'me' : 'bot'}">${esc(m.text)}</div>`).join('')
     + (h.busy ? `<div class="bub bot wait" aria-live="polite">${HELPER.WAITING}</div>` : '');
   $hpanel.innerHTML = `
     <div class="hhead"><b>오름 도우미</b><button data-act="helper-close" aria-label="대화창 닫기">✕</button></div>
@@ -715,6 +738,19 @@ const ACTS = {
   },
   'helper-open': () => { state.helperOpen = true; renderHelperButton(); renderHelperPanel(); },
   'helper-close': () => { state.helperOpen = false; renderHelperPanel(); renderHelperButton(); $fab.focus(); },
+  'helper-pick': d => {
+    const m = state.helper.msgs[Number(d.i)];
+    if (!m?.view || m.chosen) return;
+    const stops = m.view.cards.map(c => state.oreums.find(o => o.id === c.id)).filter(Boolean);
+    state.fixed = L.buildCourse(stops, { start: planStart(), transport: state.trip.transport || '렌터카' });
+    m.chosen = true;
+    state.helper.msgs.push({ role: 'assistant', text: HELPER.FIXED_TEXT, local: true });
+    renderHelperPanel(); if (state.screen === 'today') render();
+  },
+  'helper-change': () => {
+    state.helper.msgs.push({ role: 'assistant', text: HELPER.ASK_CHANGE, local: true });
+    renderHelperPanel();
+  },
   'helper-send': async () => {
     const h = state.helper, q = h.draft.trim();
     if (!q || h.busy || !HELPER.helperEnabled(HELPER_CONFIG)) return;
@@ -722,7 +758,11 @@ const ACTS = {
     h.msgs.push({ role: 'user', text: q }); h.draft = ''; h.busy = true; renderHelperPanel();
     const r = await HELPER.askHelper({ messages, cfg: HELPER_CONFIG });
     h.busy = false;
-    h.msgs.push(r.ok ? { role: 'assistant', text: r.answer } : { role: 'assistant', text: HELPER.FAIL_TEXT, local: true });
+    if (!r.ok) h.msgs.push({ role: 'assistant', text: HELPER.FAIL_TEXT, local: true });
+    else {
+      const view = HELPER.cardsFromCourse(r.course, state.oreums);   // 코스 카드: 이름·시간·난이도는 저장된 데이터에서
+      h.msgs.push(view ? { role: 'assistant', text: r.answer, view, ctx: HELPER.courseContext(r.answer, view) } : { role: 'assistant', text: r.answer });
+    }
     renderHelperPanel();   // 대화창이 닫혀 있으면 그리지 않고, 다시 열 때 답이 보인다
   },
   'to-prefs-last': () => go('prefs', { prefStep: L.PREF_QUESTIONS.length - 1 }),
